@@ -31,6 +31,15 @@ CRITICAL RULES:
 # API Key & Fast Model Resolution
 # ---------------------------------------------------------------------------
 
+def set_api_key(api_key: str) -> None:
+    """Stores the user-provided Gemini API key and clears cached model state on change."""
+    cleaned = (api_key or "").strip()
+    if cleaned != st.session_state.get("api_key_override", ""):
+        st.session_state.api_key_override = cleaned
+        st.session_state.working_gemini_model = None
+        st.session_state.last_api_error = ""
+
+
 def get_api_key() -> Optional[str]:
     if st.session_state.get("api_key_override"):
         return st.session_state.api_key_override.strip()
@@ -66,8 +75,7 @@ def _resolve_fast_models() -> List[str]:
                 if "flash" in low and not any(x in low for x in ("lite", "8b", "audio", "image", "tts")):
                     available.append(name)
 
-        # Prefer gemini-flash-latest or newest flash variant first
-        for preferred in ("gemini-flash-latest", "gemini-2.5-flash"):
+        for preferred in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"):
             if preferred in available:
                 discovered.append(preferred)
         for name in sorted(available, reverse=True):
@@ -76,7 +84,7 @@ def _resolve_fast_models() -> List[str]:
     except Exception:
         pass
 
-    for fallback in ("gemini-flash-latest", "gemini-2.5-flash"):
+    for fallback in ("gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"):
         if fallback not in discovered:
             discovered.append(fallback)
 
@@ -94,33 +102,16 @@ def _build_model(model_name: str) -> genai.GenerativeModel:
             "max_output_tokens": 2048,
         },
     )
-    try:
-        return genai.GenerativeModel(
-            model_name=model_name,
-            system_instruction=GRIMDARK_SYSTEM_PROMPT,
-            generation_config=fast_config,
-        )
-    except Exception:
-        # Fallback for older google-generativeai versions without thinking_config
-        return genai.GenerativeModel(
-            model_name=model_name,
-            system_instruction=GRIMDARK_SYSTEM_PROMPT,
-            generation_config={
-                "temperature": 0.85,
-                "top_p": 0.9,
-                "max_output_tokens": 2048,
-            },
-        )
 
 
-def _call_gemini(prompt: str) -> Optional[str]:
-    """Stateless, low-latency Gemini generation call."""
-    api_key = get_api_key()
-    if not api_key:
-        st.session_state.last_api_error = "No GEMINI_API_KEY configured in .streamlit/secrets.toml or sidebar."
+def _call_gemini(prompt: str, api_key: Optional[str] = None) -> Optional[str]:
+    """Stateless, low-latency Gemini generation call using the provided or session API key."""
+    resolved_key = (api_key or "").strip() or get_api_key()
+    if not resolved_key:
+        st.session_state.last_api_error = "No Gemini API key provided. Enter your API key to start."
         return None
 
-    genai.configure(api_key=api_key)
+    genai.configure(api_key=resolved_key)
     last_err = None
 
     for model_name in _resolve_fast_models():
@@ -140,9 +131,14 @@ def _call_gemini(prompt: str) -> Optional[str]:
     return None
 
 
-def test_gemini_connection() -> Tuple[bool, str]:
+def test_gemini_connection(api_key: Optional[str] = None) -> Tuple[bool, str]:
     """Verifies the API key and active model speed."""
-    res = _call_gemini("Reply with one grimdark sentence confirming Dave is at the table.")
+    if api_key is not None:
+        set_api_key(api_key)
+    res = _call_gemini(
+        "Reply with one grimdark sentence confirming Dave is at the table.",
+        api_key=api_key,
+    )
     if res:
         active_model = st.session_state.get("working_gemini_model", "gemini-flash")
         return True, f"({active_model}) {res}"
@@ -157,6 +153,7 @@ def generate_prologue(
     character: Dict[str, Any],
     meta: Dict[str, Any],
     entities: List[Dict[str, Any]],
+    api_key: Optional[str] = None,
 ) -> str:
     """Generates the opening scene introducing the location, starting Ally, and Act-I Enemy."""
     active_ents = [e for e in entities if e["status"] in ("active", "allied")]
@@ -176,7 +173,7 @@ Active Cast in the Scene:
 Write a punchy 130-word opening scene setting the grimdark atmosphere, showing the potential ally
 nearby in danger, and introducing the immediate Act I enemy threat.
 """
-    ai_text = _call_gemini(prompt)
+    ai_text = _call_gemini(prompt, api_key=api_key)
     if ai_text:
         return ai_text
 
@@ -197,6 +194,7 @@ def narrate_turn(
     action_text: str,
     outcome: Dict[str, Any],
     recent_chat: List[Dict[str, Any]],
+    api_key: Optional[str] = None,
 ) -> str:
     """Narrates the exact mechanical outcome calculated by Python."""
     roll = outcome["roll_result"]
@@ -235,7 +233,7 @@ CURRENT ACTIVE CAST IN SCENE:
 
 Narrate what happened in 110–160 words. Make the combat/ally interaction visceral and specific to the named characters above.
 """
-    ai_text = _call_gemini(prompt)
+    ai_text = _call_gemini(prompt, api_key=api_key)
     if ai_text:
         return ai_text
 
@@ -260,6 +258,7 @@ def process_item_use(
     meta: Dict[str, Any],
     item_name: str,
     mech_msg: str,
+    api_key: Optional[str] = None,
 ) -> str:
     """Narrates consumable usage without altering stats."""
     prompt = f"""
@@ -268,7 +267,7 @@ Mechanical result already applied: {mech_msg}
 Current Vitals: HP {character['hp']}/{character['max_hp']}, Sanity {character['sanity']}/{character['max_sanity']}.
 Write 2–3 gritty sentences describing the physical/mental sensation of using {item_name} while danger lurks nearby.
 """
-    ai_text = _call_gemini(prompt)
+    ai_text = _call_gemini(prompt, api_key=api_key)
     if ai_text:
         return ai_text
     return f"You quickly deploy **{item_name}**. {mech_msg} Around you, the shadows of {meta['current_location']} press closer."

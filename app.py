@@ -187,7 +187,7 @@ def render_codex_lore():
 
 
 # ---------------------------------------------------------------------------
-# Pre-Game Character Creation
+# Pre-Game Character Creation (First Page with API Key Gate)
 # ---------------------------------------------------------------------------
 
 def render_character_creation():
@@ -199,6 +199,40 @@ def render_character_creation():
         </p>
     </div>
     """, unsafe_allow_html=True)
+
+    # --- Prominent API Key Entry Box on the First Page ---
+    with st.container(border=True):
+        st.subheader("🔑 Summon the AI Dungeon Master (Gemini API Key)")
+        curr_key = dm_engine.get_api_key() or ""
+
+        k_col1, k_col2 = st.columns([4, 1], vertical_alignment="bottom")
+        with k_col1:
+            api_key_input = st.text_input(
+                "Enter your Gemini API Key to play:",
+                value=curr_key,
+                type="password",
+                placeholder="AIzaSy...",
+                key="start_page_api_key",
+            )
+        with k_col2:
+            test_clicked = st.button("🔌 Test Key", use_container_width=True)
+
+        dm_engine.set_api_key(api_key_input)
+
+        if test_clicked:
+            if not api_key_input.strip():
+                st.error("Please paste your Gemini API key first.")
+            else:
+                with st.spinner("Contacting Dave via Gemini..."):
+                    ok, msg = dm_engine.test_gemini_connection(api_key_input.strip())
+                if ok:
+                    st.success(f"🔮 Connected! {msg}")
+                else:
+                    st.error(f"Connection failed: {msg}")
+        elif api_key_input.strip():
+            st.caption("🔮 API Key ready. Configure your character below and click **Start Playing**.")
+        else:
+            st.caption("⚠️ Paste a valid Gemini API key above to start playing with the AI Dungeon Master.")
 
     tab_origin, tab_rules, tab_lore = st.tabs(["🩸 Select Origin", "📖 How to Play", "🏛️ Lore & Bestiary"])
 
@@ -246,31 +280,40 @@ def render_character_creation():
                 st.caption(f"{icon} **{ent['name']}** ({ent['role'].upper()} &bull; {ent['hp']} HP)")
 
             st.divider()
-            api_key = dm_engine.get_api_key()
-            if api_key:
-                st.success("🔮 Gemini API Key detected.")
-            else:
-                st.warning("⚠️ No Gemini API key found in `.streamlit/secrets.toml`. You can paste it in the sidebar after starting or play with the state-aware narrator.")
 
-            if st.button("⚔️ CROSS THE THRESHOLD INTO THE DARK", use_container_width=True, type="primary"):
-                with st.spinner("Initializing temporary session database & prologue..."):
-                    char = state_manager.create_character(
-                        name=char_name,
-                        faction_id=chosen_faction_key,
-                        starting_location_id=chosen_loc_key,
-                    )
-                    meta = state_manager.get_session_meta()
-                    entities = state_manager.get_entities()
-                    prologue = dm_engine.generate_prologue(char, meta, entities)
-                    state_manager.add_story_entry("dm", prologue)
-                    st.rerun()
+            if st.button("⚔️ START PLAYING — CROSS THE THRESHOLD", use_container_width=True, type="primary"):
+                entered_key = api_key_input.strip()
+                if not entered_key:
+                    st.error("🔑 Please enter your Gemini API key in the box at the top of the page before starting.")
+                else:
+                    dm_engine.set_api_key(entered_key)
+                    with st.spinner("Summoning Dave & generating campaign prologue..."):
+                        char = state_manager.create_character(
+                            name=char_name,
+                            faction_id=chosen_faction_key,
+                            starting_location_id=chosen_loc_key,
+                        )
+                        meta = state_manager.get_session_meta()
+                        entities = state_manager.get_entities()
+                        prologue = dm_engine.generate_prologue(
+                            char, meta, entities, api_key=entered_key
+                        )
+
+                    # If the API key failed, stay on page 1 and surface the exact error
+                    if st.session_state.get("last_api_error"):
+                        err = st.session_state.last_api_error
+                        state_manager.reset_game()
+                        st.session_state.last_api_error = err
+                        st.error(f"❌ Could not start Gemini Dungeon Master: {err}")
+                    else:
+                        state_manager.add_story_entry("dm", prologue)
+                        st.rerun()
 
     with tab_rules:
         render_rules_content()
 
     with tab_lore:
         render_codex_lore()
-
 
 # ---------------------------------------------------------------------------
 # Sidebar: Character Sheet, 50-Action Gauge & Temp DB Controls
@@ -327,14 +370,19 @@ def render_sidebar():
             st.caption(f"Temp SQLite ID: `{meta['session_id']}`")
 
             curr_key = dm_engine.get_api_key() or ""
-            key_input = st.text_input("Gemini API Key:", value=curr_key, type="password", placeholder="AIzaSy...")
-            if key_input and key_input != curr_key:
-                st.session_state.api_key_override = key_input
-                st.session_state.last_api_error = ""
+            key_input = st.text_input(
+                "Gemini API Key:",
+                value=curr_key,
+                type="password",
+                placeholder="AIzaSy...",
+                key="sidebar_api_key",
+            )
+            if key_input.strip() and key_input.strip() != curr_key:
+                dm_engine.set_api_key(key_input)
                 st.success("API Key updated!")
 
             if st.button("🔌 Test Gemini Connection", use_container_width=True):
-                ok, msg = dm_engine.test_gemini_connection()
+                ok, msg = dm_engine.test_gemini_connection(key_input.strip() or None)
                 if ok:
                     st.success(f"Connected! {msg}")
                 else:
