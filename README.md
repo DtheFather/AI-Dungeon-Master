@@ -20,12 +20,12 @@ A grimdark, tabletop-inspired AI RPG set in the rotting depths of **Hive City Te
 ### 1. Start Screen, API Key Gate & Character Creation
 Enter your Gemini API key directly on the first page, test the connection, choose your grimdark calling, and pick your starting expedition.
 
-![Start Screen and API Key Setup](assets/fig1.png)
+![Start Screen and API Key Setup](assets/fig2.png)
 
 ### 2. AI Dungeon Master Narration, Dice Checks & Encounters
 Every action is resolved by Python's `d20` rules engine first, then narrated by **Dave (the AI Dungeon Master)**—with scavenging, dynamic ally discoveries, and tactical targeting.
 
-![AI Dungeon Master Gameplay](assets/fig2.png)
+![AI Dungeon Master Gameplay](assets/fig1.png)
 
 ### 3. Live Rucksack, Party Allies & Enemy Tracking
 Recruited allies fight beside you (`+3–5` assist damage) and gift supplies, while looted and gifted items sync straight into your **Rucksack** with one-click consumable usage.
