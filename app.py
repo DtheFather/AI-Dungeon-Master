@@ -703,8 +703,12 @@ def _process_player_action(
         if aff:
             state_manager.add_story_entry("alert", f"🧠 **AFFLICTION:** {aff['name']} — {aff['effect']}")
 
-    if outcome["loot_found"]:
-        state_manager.add_inventory_item(outcome["loot_found"])
+    loot = outcome.get("loot_found")
+    if isinstance(loot, list):
+        for item in loot:
+            state_manager.add_inventory_item(item)
+    elif loot:
+        state_manager.add_inventory_item(loot)
 
     # Update Act & Game Status in SQLite (preserve DEFEAT if player just died from damage)
     latest_meta = state_manager.get_session_meta()
